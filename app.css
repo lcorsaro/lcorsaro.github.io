@@ -28,7 +28,7 @@ main{max-width:1320px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right
 #tabs a[aria-current]{color:var(--ink);border-color:var(--lite)}
 .offline{margin:0;background:var(--yel);color:#111;padding:8px 16px;font-weight:600;text-align:center}
 main>section{display:none}
-[data-view=now] #v-now,[data-view=map] #v-map,[data-view=forecast] #v-forecast,[data-view=cameras] #v-cameras,[data-view=links] #v-links{display:block}
+[data-view=now] #v-now,[data-view=map] #v-map,[data-view=forecast] #v-forecast,[data-view=cameras] #v-cameras,[data-view=links] #v-links,[data-view=magnetic] #v-magnetic{display:block}
 
 .sign{border-radius:14px;padding:6px;background:var(--sb,#3a4340);color:var(--sf,#fff);margin-top:4px}
 .sign .in{border:3px solid currentColor;border-radius:9px;padding:16px 18px 18px}
@@ -80,10 +80,10 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radiu
 .key i{width:16px;height:16px;border-radius:4px;margin-inline-start:6px}.key i:first-child{margin:0}
 .k-a{background:#5fe39a}.k-c{background:#c9cfcd}.k-s{background:#5aa9ff}.k-r{background:#ff9446}
 
-.gauges{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border-block:1px solid var(--line);margin-top:10px}
-.gauges div{background:var(--bg);padding:12px 12px 12px 0}.gauges div:nth-child(even){padding-inline-start:14px}
-.gauges span{font-size:14px;color:var(--dim)}.gauges b{display:block;font:700 34px/1.1 var(--cond);font-variant-numeric:tabular-nums}
-.gauges .hot b{color:var(--lite)}.gauges small{font-size:14px;display:block;line-height:1.35}
+.gauges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border-block:1px solid var(--line);margin-top:10px}
+  .gauges div{background:var(--bg);padding:10px 8px}
+.gauges span{font-size:14px;color:var(--dim)}.gauges b{display:block;font:700 27px/1.1 var(--cond);white-space:nowrap;font-variant-numeric:tabular-nums}
+.gauges .hot b{color:var(--lite)}.gauges small{font-size:13px;color:var(--dim);display:block;line-height:1.35}
 
 .seg{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
 .plan{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:2px}
@@ -110,13 +110,15 @@ select,#addsite input{background:var(--pan);border:1px solid var(--line);border-
 #toast{position:fixed;z-index:3000;inset-inline:16px;bottom:calc(76px + env(safe-area-inset-bottom));margin:auto;width:fit-content;max-width:480px;background:var(--ink);color:var(--bg);font-weight:600;border-radius:8px;padding:12px 16px}#toast:empty{display:none}
 #red{display:none;position:fixed;inset:0;z-index:9999;background:#f00;mix-blend-mode:multiply;pointer-events:none}.red #red{display:block}
 .red img,.red iframe,.red .sign{filter:grayscale(1) brightness(.6)}
-@media(max-width:480px){#tabs a{font-size:17px}}
+@media(max-width:480px){#tabs a{font-size:15.5px}}
+.scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}.scroll .chart{height:220px;max-width:none}
+.gauges .big b{font-size:52px}.gauges .big{grid-row:span 2}
 .links ul{list-style:none;margin:0;padding:0}.links a{display:block;color:inherit;text-decoration:none;padding:12px 0;min-height:60px;border-bottom:1px solid var(--line)}
 .links b{display:block;font-weight:600;font-size:18px;line-height:1.3;color:var(--lite)}.links span{color:var(--dim);font-size:15px}
 @media(min-width:760px){.links{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}
 
   .pics{grid-template-columns:repeat(3,1fr)}.cams{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.cams h2{margin-top:0}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 36px}
-  .gauges{grid-template-columns:repeat(3,1fr)}.gauges div,.gauges div:nth-child(even){padding:14px}
+  .gauges{grid-template-columns:repeat(4,minmax(0,1fr))}
   .plan{grid-template-columns:150px repeat(15,minmax(0,1fr))}.seg small{font:600 13px/1 Barlow;color:#07130c;border-radius:4px;padding:4px 6px;margin-inline-start:8px}.seg small.no{color:#fff}.mode{margin:4px 0 8px}.mode button{flex:1}
 .plan button:disabled{background:#1a1f1d}.plan .nm{grid-column:auto;margin:0;align-self:center}.plan .hr:first-child{grid-column:2}.plan button{min-height:38px;font-size:17px}
 }

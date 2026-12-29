@@ -24,6 +24,11 @@ Any other host that serves plain files over https works too.
 - `engine.js`: the prediction. `GO` and `MAYBE` set how picky it is.
 - After any change, raise the number in `VERSION` in `sw.js`.
 
+## Poker Flat magnetometer
+Browsers cannot read UAF's server directly, so GitHub does it: `tools/poker.mjs` runs about every 10 minutes and writes
+`poker.json` to a branch called `data`. To switch it on, copy `tools/poker.yml` to `.github/workflows/poker.yml`.
+If the chart stops, look at `log.txt` on the `data` branch.
+
 ## How Good / Maybe / No is decided
 Aurora strength x clear sky x darkness x site quality. The cut-offs are `GO` and `MAYBE` in `engine.js`.
 - Up to about 1 hour ahead: solar wind measured upstream, converted to Kp (Newell et al. 2008) and timed by its speed.

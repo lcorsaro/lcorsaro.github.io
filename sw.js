@@ -1,6 +1,6 @@
 // Keeps the app's own files so it opens without a signal. Live data is never cached here.
 // Change VERSION when you change any file.
-const VERSION = 'gpoe-aurora-v8';
+const VERSION = 'gpoe-aurora-v9';
 const FILES = ['./', 'app.css', 'app.js', 'engine.js', 'sites.js', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css', 'icons/icon-192.png', 'icons/icon-512.png',
   ...['barlow-latin-400', 'barlow-latin-500', 'barlow-latin-600', 'barlow-condensed-latin-600', 'barlow-condensed-latin-700'].map(f => `vendor/fonts/${f}-normal.woff2`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())));

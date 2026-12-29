@@ -21,7 +21,7 @@
   <strong class="brand">GPOE Aurora</strong>
   <span class="clock"><b id="clock">--:--</b> AK time</span>
   <nav id="tabs" aria-label="Sections">
-    <a href="#now">Now</a><a href="#map" class="only-phone">Map</a><a href="#forecast">Forecast</a><a href="#cameras">Cameras</a><a href="#links">Links</a>
+    <a href="#now">Now</a><a href="#map" class="only-phone">Map</a><a href="#forecast">Forecast</a><a href="#magnetic">Magnetic</a><a href="#cameras">Cameras</a><a href="#links">Links</a>
   </nav>
   <span class="tools">
     <button id="b-red" type="button" aria-pressed="false">Red light</button>
@@ -42,6 +42,8 @@
       </div>
     </div>
     <div class="inc" id="inc" data-on="0"><b id="inc-h">Incoming</b><span id="inc-t">Waiting for solar wind data.</span></div>
+    <h2>Current numbers</h2>
+    <div class="gauges" id="gauges"></div>
     <div class="cam">
       <figure><img data-live data-src="https://optics.gi.alaska.edu/realtime/latest/pkr_latest_rgb.jpg" alt="Latest all-sky image from Poker Flat"></figure>
       <div><h2>Poker Flat, live</h2>
@@ -53,7 +55,7 @@
     <h2>Where to go if you leave now</h2>
     <ol class="rank" id="rank"></ol>
     <details class="more"><summary>All sites</summary><ol class="rank" id="rank2"></ol></details>
-    <details class="more"><summary>Why, and live readings</summary><ul class="why" id="why"></ul><div class="gauges" id="gauges"></div></details>
+    <details class="more"><summary>Why this advice</summary><ul class="why" id="why"></ul></details>
   </section>
 
   <section id="v-map" aria-label="Map">
@@ -81,10 +83,10 @@
     <p class="lead" id="f-lead"></p>
     <h2>Kp by the hour</h2>
     <p class="note" id="hr-note"></p>
-    <svg class="chart" id="c-hr" role="img" aria-label="Hourly Kp, observed and forecast"></svg>
-    <div class="two">
-      <div><h2>Aurora strength, next three days</h2><p class="note">NOAA's Kp forecast. 2 is a normal night in Fairbanks, 5 is a storm.</p><svg class="chart" id="c-kp" role="img" aria-label="NOAA Kp forecast"></svg></div>
-      <div><h2>Next 27 days</h2><p class="note">Highest Kp expected each day. A rough guide beyond a few days.</p><svg class="chart" id="c-27" role="img" aria-label="NOAA 27-day Kp outlook"></svg></div>
+    <div class="scroll"><svg class="chart" id="c-hr" role="img" aria-label="Hourly Kp, observed and forecast"></svg></div>
+    <div>
+      <div><h2>Kp, next three days</h2><p class="note">NOAA's Kp forecast. 2 is a normal night in Fairbanks, 5 is a storm.</p><div class="scroll"><svg class="chart" id="c-kp" role="img" aria-label="NOAA Kp forecast"></svg></div></div>
+      <div><h2>Kp, next 27 days</h2><p class="note">Highest Kp expected each day. A rough guide beyond a few days.</p><div class="scroll"><svg class="chart" id="c-27" role="img" aria-label="NOAA 27-day Kp outlook"></svg></div></div>
     </div>
     <h2>NOAA forecast maps</h2>
     <div class="pics">
@@ -106,20 +108,14 @@
     </details>
   </section>
 
-  <section id="v-cameras" aria-label="Cameras and instruments">
-    <h1 class="h">Cameras and instruments</h1>
-    <div class="cams">
-      <figure><img data-live alt="Latest frame from the Poker Flat livestream"><figcaption><b>Poker Flat livestream.</b> Ordinary colour camera. <span class="livecap"></span> <a href="https://allsky.gi.alaska.edu/poker-flat" target="_blank" rel="noopener">Open the viewer</a></figcaption></figure>
-      <figure><img data-src="https://optics.gi.alaska.edu/realtime/latest/pkr_latest_rgb.jpg" alt="Latest science camera image from Poker Flat"><figcaption><b>Poker Flat science camera.</b> Combines pictures taken through narrow colour filters, so the colours differ from what your eye sees.</figcaption></figure>
-    </div>
-    <p class="note">Images from the Geophysical Institute, University of Alaska Fairbanks. The cameras only run when it is dark, so check the date and time on the image.</p>
-    <h2>Magnetic field, all three directions</h2>
+  <section id="v-magnetic" aria-label="Magnetic field">
+    <h1 class="h">Magnetic field</h1>
     <p class="key"><i style="background:#5fe39a"></i>North (H) <i style="background:#ffcc1f"></i>East (D) <i style="background:#ff6f91"></i>Down (Z)</p>
     <p class="note">Change from the 8-hour median, in nanotesla. Aurora overhead usually pulls North down sharply. Down goes positive or negative depending on whether the current is north or south of the station.</p>
-    <h3>Poker Flat</h3><p class="note" id="pkr-note"></p><svg class="chart" id="c-pkr" role="img" aria-label="Poker Flat magnetometer, three directions"></svg>
+    <h2>Poker Flat</h2><p class="note" id="pkr-note"></p><svg class="chart" id="c-pkr" role="img" aria-label="Poker Flat magnetometer, three directions"></svg>
     <div class="two">
-      <div><h3>College, Fairbanks</h3><p class="note">About 35 km south-west of Poker Flat.</p><svg class="chart" id="c-cmo" role="img" aria-label="College magnetometer, three directions"></svg></div>
-      <div><h3>Deadhorse, Arctic coast</h3><p class="note">Shows activity to the north, before it moves south.</p><svg class="chart" id="c-ded" role="img" aria-label="Deadhorse magnetometer, three directions"></svg></div>
+      <div><h2>College, Fairbanks</h2><p class="note">About 35 km south-west of Poker Flat.</p><svg class="chart" id="c-cmo" role="img" aria-label="College magnetometer, three directions"></svg></div>
+      <div><h2>Deadhorse, Arctic coast</h2><p class="note">Shows activity to the north, before it moves south.</p><svg class="chart" id="c-ded" role="img" aria-label="Deadhorse magnetometer, three directions"></svg></div>
     </div>
     <p><a href="https://www.gi.alaska.edu/monitors/magnetometer" target="_blank" rel="noopener">Open UAF's own magnetometer page</a></p>
     <h2>Substorm watch</h2>
@@ -131,6 +127,15 @@
     <h2>Solar wind north–south field (Bz)</h2>
     <p class="note">By arrival time at Earth. Below zero opens the door to aurora.</p>
     <svg class="chart" id="c-bz" role="img" aria-label="Solar wind Bz"></svg>
+  </section>
+
+  <section id="v-cameras" aria-label="Cameras">
+    <h1 class="h">Cameras</h1>
+    <div class="cams">
+      <figure><img data-live alt="Latest frame from the Poker Flat livestream"><figcaption><b>Poker Flat livestream.</b> Ordinary colour camera. <span class="livecap"></span> <a href="https://allsky.gi.alaska.edu/poker-flat" target="_blank" rel="noopener">Open the viewer</a></figcaption></figure>
+      <figure><img data-src="https://optics.gi.alaska.edu/realtime/latest/pkr_latest_rgb.jpg" alt="Latest science camera image from Poker Flat"><figcaption><b>Poker Flat science camera.</b> Combines pictures taken through narrow colour filters, so the colours differ from what your eye sees.</figcaption></figure>
+    </div>
+    <p class="note">Images from the Geophysical Institute, University of Alaska Fairbanks. The cameras only run when it is dark, so check the date and time on the image.</p>
     <h2>Data feeds</h2>
     <ul class="feeds" id="feeds"></ul>
   </section>

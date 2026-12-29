@@ -81,22 +81,13 @@ const jobs = {
     const r = await Promise.allSettled([one('CMO'), one('DED')]), ok = r.filter(x => x.status === 'fulfilled');
     if (!ok.length) throw r[0].reason; return Math.max(...ok.map(x => x.value));
   }},
-  pkr: {name: 'Poker Flat magnetometer (UAF)', every: 5 * MIN, stale: 45 * MIN, when: () => document.body.dataset.view === 'cameras', async run() {
-    const now = Date.now(), pts = [], pad = n => String(n).padStart(2, '0');
-    const day = async t0 => {               // one file per UTC day: time, ..., H, D, Z
-      const d = new Date(t0), y = d.getUTCFullYear(), m = pad(d.getUTCMonth() + 1), dd = pad(d.getUTCDate());
-      const txt = await get(`https://magnetometer.rcs.alaska.edu/DATA/www/${y}/${m}/${dd}/poker/poker_${y}_${m}_${dd}.csv`, 'text', 90000), bins = new Map();
-      for (const l of txt.split('\n')) {
-        const h = l.match(/(\d{1,2}):(\d{2}):(\d{2})/); if (!h) continue;
-        const v = l.split(/[,;\s]+/).filter(x => /^[-+]?\d*\.?\d+(e[-+]?\d+)?$/i.test(x)).slice(-3).map(Number); if (v.length < 3) continue;
-        const k = t0 + h[1] * H + h[2] * MIN; let b = bins.get(k); if (!b) bins.set(k, b = [0, 0, 0, 0]);
-        b[0] += v[0]; b[1] += v[1]; b[2] += v[2]; b[3]++;
-      }
-      for (const [t, b] of bins) pts.push([t, b[0] / b[3], b[1] / b[3], b[2] / b[3]]);
-    };
-    const today = Math.floor(now / (24 * H)) * 24 * H, need = [day(today)]; if (now - today < 8 * H) need.push(day(today - 24 * H));
-    const r = await Promise.allSettled(need); if (r[0].status === 'rejected' && !pts.length) throw r[0].reason;
-    const p = pts.filter(q => q[0] > now - 8 * H && q[0] <= now + 5 * MIN).sort((a, b) => a[0] - b[0]); if (p.length < 5) throw new Error('no recent data in the file');
+  pkr: {name: 'Poker Flat magnetometer (UAF)', every: 3 * MIN, stale: 60 * MIN, async run() {
+    // Written every 10 minutes or so by tools/poker.mjs, running on GitHub
+    const own = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : 'lcorsaro', dir = location.pathname.split('/')[1], repo = dir && !dir.includes('.') && location.hostname.endsWith('.github.io') ? dir : own + '.github.io';
+    let r; try { r = await get(`https://raw.githubusercontent.com/${own}/${repo}/data/poker.json?t=${Math.floor(Date.now() / (3 * MIN))}`); }
+    catch (e) { throw new Error(/404/.test(e.message) ? 'the GitHub job has not run yet' : e.message); }
+    if (!r.rows.length) throw new Error(r.error || 'no data');
+    const p = r.rows.filter(q => q[0] > Date.now() - 8 * H); if (p.length < 5) throw new Error('last reading was ' + when(r.rows[r.rows.length - 1][0]));
     const out = {}; ['X', 'Y', 'Z'].forEach((k, i) => { const m = [...p].sort((a, b) => a[i + 1] - b[i + 1])[p.length >> 1][i + 1]; out[k] = p.map(q => [q[0], q[i + 1] - m]); });
     D.xyz.PKR = out; return p[p.length - 1][0];
   }},
@@ -130,7 +121,6 @@ function applyWx(r, list) { D.wx = {}; list.forEach((s, i) => { D.wx[s.id] = r.s
 const running = {}, tried = {};
 async function run(k, force) {
   const j = jobs[k], now = Date.now();
-  if (j.when && !j.when()) return;
   if (running[k] || (!force && now - (tried[k] || 0) < j.every)) return;
   running[k] = true; tried[k] = now;
   try { feeds[k] = {ok: true, t: await j.run()}; }
@@ -218,15 +208,22 @@ function renderWhy(now) {
   $('why').innerHTML = out.map(([a, x]) => `<li><b>${a}.</b> ${esc(x)}</li>`).join('');
 }
 function renderGauges(now) {
-  const p = D.sw && D.sw.pts.filter(q => q.bz != null), l = p && p[p.length - 1], s = D.sub, o = D.ov && Engine.ovationSeen(D.ov, 64.84, -147.72);
+  const p = D.sw && D.sw.pts.filter(q => q.bz != null), l = p && p[p.length - 1], s = D.sub, o = D.ov && Engine.ovationSeen(D.ov, 64.84, -147.72), hp = D.hpObs && D.hpObs[D.hpObs.length - 1], i = V.inc;
+  const wx = D.wx.poker && Engine.wxAt(D.wx.poker, now), pk = D.xyz.PKR && D.xyz.PKR.X[D.xyz.PKR.X.length - 1], fresh = hp && now - hp.t < 2.5 * H, mo = Engine.moon(now, 65.126, -147.479), sg = x => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x);
+  const kp = fresh ? hp.kp : D.est && D.est.kp;
   const g = [
-    ['Kp, NOAA estimate', D.est ? k1(D.est.kp) : '–', D.est ? 'at ' + hm(D.est.t) : 'no data', D.est && D.est.kp >= 3],
-    ['Bz, upstream', l ? k1(l.bz) + ' nT' : '–', l ? (l.bz < -5 ? 'strongly south' : l.bz < 0 ? 'south, helps' : 'north, blocks') : 'no data', l && l.bz < -3],
-    ['Solar wind speed', l && l.v ? Math.round(l.v) + ' km/s' : '–', l && l.v ? (l.v > 500 ? 'fast' : l.v > 400 ? 'moderate' : 'slow') : 'no data', l && l.v > 500],
+    ['Kp now', kp == null ? '–' : k1(kp), fresh ? `hour from ${hm(hp.t)}` + (D.est ? `; NOAA 3-hour: ${k1(D.est.kp)}` : '') : D.est ? 'NOAA estimate, ' + hm(D.est.t) : 'no data', kp >= 3, 1],
+    ['Kp on its way', i ? k1(i.kp) : '–', i ? 'peak before ' + near(i.until) : 'no data', i && i.kp >= 3],
+    ['Bz', l ? sg(+l.bz.toFixed(1)) + ' nT' : '–', l ? (l.bz < -5 ? 'strongly south, great' : l.bz < 0 ? 'south, helps' : 'north, blocks') : 'no data', l && l.bz < -3],
+    ['Bt', l && l.bt != null ? k1(l.bt) + ' nT' : '–', 'total field', l && l.bt > 10],
+    ['Solar wind', l && l.v ? Math.round(l.v) + ' km/s' : '–', l && l.v ? (l.v > 500 ? 'fast' : l.v > 400 ? 'moderate' : 'slow') : 'no data', l && l.v > 500],
     ['Density', l && l.n ? k1(l.n) + ' /cm³' : '–', l && l.n ? (l.n > 10 ? 'dense' : 'normal') : 'no data', l && l.n > 10],
-    ['OVATION, Fairbanks sky', o == null ? '–' : Math.round(o) + '%', D.ov ? 'for ' + hm(D.ov.t) : 'no data', o > 30],
-    ['Magnetometer', s ? (s.dev > 0 ? '+' : '') + Math.round(s.dev) + ' nT' : '–', s ? {onset: 'substorm onset', active: 'substorm active', unsettled: 'unsettled', quiet: 'quiet'}[s.phase] : 'no data', s && s.phase !== 'quiet']];
-  $('gauges').innerHTML = g.map(([a, b, c, h]) => `<div class="${h ? 'hot' : ''}"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join('');
+    ['Aurora chance', o == null ? '–' : Math.round(o) + '%', D.ov ? 'Fairbanks, OVATION ' + hm(D.ov.t) : 'no data', o > 30],
+    pk && now - pk[0] < 45 * MIN ? ['Poker Flat field', sg(Math.round(pk[1])) + ' nT', 'north, at ' + hm(pk[0]), pk[1] < -80] : ['College field', s ? sg(Math.round(s.dev)) + ' nT' : '–', s ? {onset: 'substorm onset', active: 'substorm active', unsettled: 'unsettled', quiet: 'quiet'}[s.phase] : 'no data', s && s.phase !== 'quiet'],
+    ['Poker Flat sky', wx && wx.total != null ? Math.round(wx.total) + '%' : '–', 'cloud, forecast', wx && wx.total < 30],
+    ['Poker Flat temp', wx && wx.temp != null ? sg(Math.round(wx.temp)) + ' °C' : '–', wx && wx.wind != null ? `wind ${Math.round(wx.wind)} m/s` : 'no data'],
+    ['Moon', Math.round(mo.illum * 100) + '%', mo.alt > 0 ? 'up' : 'down']];
+  $('gauges').innerHTML = g.map(([a, b, c, h, big]) => `<div class="${h ? 'hot' : ''}${big ? ' big' : ''}"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join('');
 }
 
 // ---------- Forecast ----------
@@ -266,11 +263,13 @@ function hourly(now) {                  // 12 hours back, 36 ahead
   if (d.some(x => !x.none)) bars('c-hr', d);
   set('hr-note', `Solid bars are ${D.hpObs ? 'observed (GFZ Hp60, a Kp for each hour)' : D.min1 ? "observed (hourly mean of NOAA's one-minute estimate, last 6 hours)" : 'observed'}. Faded bars are the forecast (${D.hpFc ? 'GFZ' : "solar wind for the next hour, then NOAA's three-hour blocks"}). The line marks this hour.`);
 }
-function bars(id, d) {
-  const s = $(id), w = s.clientWidth, h = 210; if (!w || !d.length) return;
-  const top = Math.max(5, ...d.map(x => x.v)) + .6, b = w / d.length, y = v => (h - 24) * (1 - v / top);
-  s.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  s.innerHTML = d.map((x, i) => `<rect x="${i * b + 1}" width="${Math.max(2, b - 2)}" y="${y(x.v)}" height="${h - 24 - y(x.v)}" rx="2" fill="${kpCol(x.v)}" ${x.dim ? 'opacity=".5"' : ''}/>` + (x.now ? `<line x1="${i * b}" x2="${i * b}" y1="0" y2="${h - 24}" stroke="#fff" stroke-width="2"/>` : '') + (b > 17 && !x.none ? `<text class="em" text-anchor="middle" x="${i * b + b / 2}" y="${y(x.v) - 5}" style="font-size:${b > 30 ? 13 : 11}px">${b > 30 ? k1(x.v) : Math.round(x.v)}</text>` : '') + (x.l ? `<text x="${Math.min(i * b, w - 40)}" y="${h - 6}">${x.l}</text>` : '')).join('');
+function bars(id, d) {                  // every bar carries its number; the chart scrolls sideways when bars would get too thin
+  const s = $(id), box = s.parentElement, bw = box.clientWidth; if (!bw || !d.length) return;
+  const w = Math.max(bw, d.length * 30), h = 220, top = Math.max(5, ...d.map(x => x.v)), b = w / d.length, y = v => 24 + (h - 50) * (1 - v / top);
+  s.style.width = w + 'px'; s.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  s.innerHTML = d.map((x, i) => x.none ? '' : `<rect x="${i * b + 1.5}" width="${b - 3}" y="${y(x.v)}" height="${h - 26 - y(x.v)}" rx="2" fill="${kpCol(x.v)}" ${x.dim ? 'opacity=".55"' : ''}/><text class="em" text-anchor="middle" x="${i * b + b / 2}" y="${y(x.v) - 6}">${k1(x.v)}</text>`).join('') +
+    d.map((x, i) => (x.now ? `<line x1="${i * b}" x2="${i * b}" y1="0" y2="${h - 26}" stroke="#fff" stroke-width="2"/>` : '') + (x.l ? `<text x="${Math.min(i * b + 2, w - 46)}" y="${h - 7}">${x.l}</text>` : '')).join('');
+  const n = d.findIndex(x => x.now); if (n > 0 && !box.dataset.set && w > bw) { box.scrollLeft = Math.max(0, n * b - bw / 3); box.dataset.set = 1; }
 }
 function line(id, pts, o) {
   const s = $(id), w = s.clientWidth, h = 210; if (!w || pts.length < 2) return;
@@ -291,8 +290,7 @@ function three(id, s, now) {
   for (const [k, c] of [['X', '#5fe39a'], ['Y', '#ffcc1f'], ['Z', '#ff6f91']]) if (s[k] && s[k].length > 1) { const keep = first ? '' : el.innerHTML; line(id, s[k], {...o, col: c}); if (!first) { const p = el.querySelector('path').outerHTML; el.innerHTML = keep + p; } first = false; }
 }
 function renderInstr(now) {
-  three('c-pkr', D.xyz.PKR, now);
-  const pf = feeds.pkr; set('pkr-note', D.xyz.PKR ? `Latest reading ${pf && pf.t ? hm(pf.t) : ''} Alaska time.` : pf && !pf.ok ? `Not loading: ${pf.err}. The app keeps trying.` : 'Loading today\'s file from UAF. It can take a minute.'); $('c-pkr').style.display = D.xyz.PKR ? '' : 'none';
+  const pf = feeds.pkr; set('pkr-note', D.xyz.PKR ? `Latest reading ${pf && pf.t ? hm(pf.t) : ''} Alaska time.` : pf && !pf.ok ? `Not loading: ${pf.err}. The app keeps trying.` : 'Loading.'); $('c-pkr').style.display = D.xyz.PKR ? '' : 'none'; three('c-pkr', D.xyz.PKR, now);
   three('c-cmo', D.xyz.CMO, now); three('c-ded', D.xyz.DED, now);
   if (D.mag && D.sub) { const p = D.mag.map(q => [q.t, q.h - D.sub.base]), m = Math.max(120, ...p.map(q => Math.abs(q[1]))) * 1.1, st = m > 700 ? 500 : m > 250 ? 200 : 100; line('c-mag', p, {y0: -m, y1: m, x0: now - 8 * H, x1: now, ticks: [-2 * st, -st, 0, st, 2 * st]}); }
   if (D.sw) { const p = D.sw.pts.filter(q => q.bz != null && q.arr).map(q => [q.arr, q.bz]), m = Math.max(6, ...p.map(q => Math.abs(q[1]))) * 1.1; line('c-bz', p, {y0: -m, y1: m, x0: now - 2 * H, x1: now + 90 * MIN, now, ticks: [-20, -10, -5, 0, 5, 10, 20]}); }
@@ -429,14 +427,14 @@ const redUi = () => { document.documentElement.classList.toggle('red', prefs.red
 $('b-red').addEventListener('click', () => { prefs.red = !prefs.red; redUi(); store.set('prefs', prefs); });
 
 // ---------- Views ----------
-const VIEWS = ['now', 'map', 'forecast', 'cameras', 'links'], wide = matchMedia('(min-width:1000px)');
+const VIEWS = ['now', 'map', 'forecast', 'magnetic', 'cameras', 'links'], wide = matchMedia('(min-width:1000px)');
 let fitted = false;
 function go(v) { if (location.hash.slice(1) === v) view(); else location.hash = v; }
 function view() {
   let v = location.hash.slice(1); if (!VIEWS.includes(v)) v = 'now'; if (v === 'map' && wide.matches) v = 'now';
   const ch = document.body.dataset.view !== v; document.body.dataset.view = v;
   document.querySelectorAll('#tabs a').forEach(a => a.hash === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  if (ch) scrollTo(0, 0); map.invalidateSize(); if (v === 'cameras') run('pkr');
+  if (ch) scrollTo(0, 0); map.invalidateSize();
   if (!fitted && map.getSize().x) { fitted = true; map.fitBounds(activeSites().filter(s => s.drive <= 80).map(s => [s.lat, s.lon]).concat([[64.84, -147.72]]), {paddingTopLeft: [30, 30], paddingBottomRight: [30, 40], animate: false}); }
   render(); images();
 }
