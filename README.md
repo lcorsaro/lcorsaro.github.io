@@ -37,4 +37,4 @@ The cut-offs are judgement, not a fit to past nights.
 - Alerts work only while the app is open.
 - Open-Meteo is free for non-commercial use, up to 10,000 calls a day per internet address.
 
-Data: NOAA SWPC, USGS Geomagnetism Program, UAF Geophysical Institute, Open-Meteo.com (CC BY 4.0), OpenStreetMap and CARTO, Windy.com. Map library: Leaflet (BSD-2). Fonts: Barlow (OFL).
+Data: NOAA SWPC, USGS Geomagnetism Program, UAF Geophysical Institute, Open-Meteo.com (CC BY 4.0), OpenStreetMap contributors, USGS The National Map, Windy.com. Map library: Leaflet (BSD-2). Fonts: Barlow (OFL).

@@ -116,6 +116,7 @@ function words(v, now) {
       v.why === 'substorm' ? `The Fairbanks magnetometer is moving. ${b.site.name} has the best open sky.` :
       `The solar wind field has pointed south for a while, so a brightening is more likely in the next hour. Clearest: ${b.site.name}.`};
     case 'wait': return {h: `Plan for ${n.site.name}, ${when(n.from)}`, nav: n.site, facts: plan(n), sub: `${lightNote(now)}The best window in the next 24 hours is ${when(n.from)} to ${hm(n.to)}. Leave Fairbanks by ${hm(n.from - n.site.drive * MIN)}.`};
+    case 'maybenow': return {h: `Slim chance now: ${b.site.name}`, nav: b.site, facts: facts(b), sub: `Worth a look if you are keen: ${pct(b.c)} clear sky on arrival. Check the Poker Flat camera first.`};
     case 'maybe': return {h: `Slim chance, ${when(n.from)}`, nav: n.site, facts: plan(n), sub: `${lightNote(now)}${n.site.name} is the best of a weak night. Check again before you drive.`};
     case 'cloud': return {h: 'Aurora likely, but clouded in', facts: facts(b), sub: `Every site is mostly covered. The thinnest cloud is at ${b.site.name}.`};
     case 'quiet': return {h: 'Stay in and get some sleep', facts: [['Kp now', k1(kpNow)]], sub: `${lightNote(now)}Nothing worth a drive in the next 24 hours, going by the current forecast.`};
@@ -189,10 +190,10 @@ const kpCol = k => k >= 5 ? '#ff6f91' : k >= 4 ? '#ffcc1f' : k >= 2.5 ? '#5fe39a
 function renderForecast(now) {
   const n = V.next && V.next.s >= Engine.MAYBE ? V.next : null;
   const best = [0, 1, 2].map(i => { const a = nightStart(now, i); return Engine.windowBest(activeSites(), Math.max(now, a), a + 15 * H, now, D); });
-  const names = [0, 1, 2].map(i => { const a = nightStart(now, i); return i === 0 ? 'Tonight' : fDD.format(a); });
+  const names = [0, 1, 2].map(i => { const a = nightStart(now, i); return i === 0 ? 'Tonight' : `${fD.format(a)} night, ${fmt({day: 'numeric', month: 'short'}).format(a)}`; });
   const top = best.map((b, i) => ({b, i})).filter(x => x.b).sort((x, y) => y.b.s - x.b.s)[0];
   set('f-head', top ? (top.b.s >= Engine.MAYBE ? `Best night: ${names[top.i].replace('Tonight', 'tonight')}` : 'A quiet few nights') : 'Forecast');
-  set('f-lead', top ? `${top.b.site.name}, ${hm(top.b.from)} to ${hm(top.b.to)}: ${pct(top.b.x.c)} clear sky.` : 'Waiting for the Kp and weather forecasts.');
+  set('f-lead', top ? `${top.b.site.name}, ${when(top.b.from)} to ${hm(top.b.to)}: ${pct(top.b.x.c)} clear sky.` : 'Waiting for the Kp and weather forecasts.');
   $('nights').innerHTML = names.map((x, i) => `<button type="button" data-n="${i}" aria-pressed="${i === night}">${x}${best[i] ? `<small class="${Engine.level(best[i].s)}">${LV[Engine.level(best[i].s)]}</small>` : ''}</button>`).join('');
   const a = nightStart(now, night), hrs = Array.from({length: 15}, (_, i) => a + i * H);
   $('plan').innerHTML = hrs.map(t => `<span class="hr">${fHr.format(t)}</span>`).join('') + activeSites().map(s => ({s, c: hrs.map(t => t < now - H ? {t} : Engine.score(s, t, now, D))}))
@@ -233,18 +234,23 @@ function renderInstr(now) {
 const show = {aurora: true, cloud: true, precip: true};
 const map = L.map('map', {zoomControl: false, minZoom: 5, maxZoom: 12, attributionControl: true, zoomSnap: .25}).setView([64.95, -147.6], 8);
 L.control.zoom({position: 'bottomright'}).addTo(map); map.attributionControl.setPrefix('');
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', {subdomains: 'abcd', maxZoom: 19, attribution: '© OpenStreetMap contributors © CARTO'}).addTo(map);
-map.createPane('lab').style.zIndex = 450; map.getPane('lab').style.pointerEvents = 'none';
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png', {subdomains: 'abcd', maxZoom: 19, pane: 'lab'}).addTo(map);
+// Background map: OpenStreetMap, no key needed. If it stops answering, switch to the USGS topo map.
+const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, className: 'base', attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(map);
+let bad = 0; osm.on('tileload', () => { bad = 0; }).on('tileerror', () => {
+  if (++bad !== 6 || !navigator.onLine) return;
+  map.removeLayer(osm);
+  L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}', {maxZoom: 16, className: 'base', attribution: 'USGS The National Map'}).addTo(map);
+});
 const cv = L.DomUtil.create('canvas', '', map.getPane('overlayPane')); cv.style.position = 'absolute';
 const pins = L.layerGroup().addTo(map);
-function gridAt(lat, lon, hourly) {      // bilinear weather between grid points; null outside
-  const x = lon - GLON[0], y = (lat - GLAT[0]) * 2, nx = GLON.length, i = Math.floor(x), j = Math.floor(y);
-  if (i < 0 || j < 0 || i >= nx - 1 || j >= GLAT.length - 1) return null;
+function gridAt(lat, lon, hourly) {      // bilinear weather between grid points, fading out over one degree past the edge
+  const nx = GLON.length, x0 = lon - GLON[0], y0 = (lat - GLAT[0]) * 2, x = clamp(x0, 0, nx - 1.001), y = clamp(y0, 0, GLAT.length - 1.001), i = Math.floor(x), j = Math.floor(y);
+  const fade = clamp(1 - Math.max(Math.abs(x0 - x), Math.abs(y0 - y) / 2));
+  if (!fade) return null;
   const a = x - i, b = y - j, q = [hourly[j * nx + i], hourly[j * nx + i + 1], hourly[(j + 1) * nx + i], hourly[(j + 1) * nx + i + 1]];
   if (q.some(v => !v)) return null;
   const f = k => (1-a)*(1-b)*(q[0][k]||0) + a*(1-b)*(q[1][k]||0) + (1-a)*b*(q[2][k]||0) + a*b*(q[3][k]||0);
-  return {c: Math.max(f('low'), f('mid') * .9, f('high') * .5, f('total') * .5) / 100, snow: f('snow'), rain: f('rain')};
+  return {c: Math.max(f('low'), f('mid') * .9, f('high') * .5, f('total') * .5) / 100 * fade, snow: f('snow') * fade, rain: f('rain') * fade};
 }
 function drawOverlay() {
   const sz = map.getSize(), st = 6, W = Math.ceil(sz.x / st), Hh = Math.ceil(sz.y / st), now = Date.now(), t = now + simT * H;
@@ -265,7 +271,7 @@ function drawOverlay() {
         if (v > .02) over(95 + 130 * Math.max(0, v - .7), 227 - 90 * Math.max(0, v - .7), 154, .05 + .5 * v);
       }
       const w = wx && (show.cloud || show.precip) ? gridAt(lat, lon, wx) : null;
-      if (w && show.cloud && w.c > .05) over(201, 207, 205, .58 * w.c);
+      if (w && show.cloud && w.c > .05) over(201, 207, 205, .5 * w.c);
       if (w && show.precip) { if (w.snow > .02) over(90, 169, 255, clamp(w.snow * 1.6, 0, .55)); if (w.rain > .05) over(255, 148, 70, clamp(w.rain * .9, 0, .55)); }
       const k = (y * W + x) * 4; px[k] = r; px[k + 1] = g; px[k + 2] = b; px[k + 3] = a * 255;
     }

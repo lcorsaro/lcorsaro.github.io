@@ -255,6 +255,7 @@ const Engine = (() => {
     const dark = best.d > .5, open = rows.filter(r => r.c > .4);
     if (dark && open.length && ((inc && inc.rising) || (D.load && D.load.primed) || active)) return {...out, state: 'ready', why: inc && inc.rising ? 'incoming' : active ? 'substorm' : 'loading', best: open[0]};
     if (dark && best.a >= .5 && best.c < .4 && !(next && next.s >= GO)) return {...out, state: 'cloud', best: [...rows].sort((a, b) => b.c - a.c)[0]};
+    if (best.s >= MAYBE && !(next && next.s >= GO)) return {...out, state: 'maybenow'};
     if (next && next.s >= MAYBE) return {...out, state: next.s >= GO ? 'wait' : 'maybe'};
     return {...out, state: 'quiet'};
   }

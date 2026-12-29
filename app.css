@@ -33,7 +33,7 @@ main>section{display:none}
 .sign{border-radius:14px;padding:6px;background:var(--sb,#3a4340);color:var(--sf,#fff);margin-top:4px}
 .sign .in{border:3px solid currentColor;border-radius:9px;padding:16px 18px 18px}
 .sign[data-state=go]{--sb:var(--green)}.sign[data-state=ready]{--sb:var(--yel);--sf:#14120a}
-.sign[data-state=wait],.sign[data-state=maybe]{--sb:var(--blue)}.sign[data-state=cloud]{--sb:var(--brown)}
+.sign[data-state=wait],.sign[data-state=maybe],.sign[data-state=maybenow]{--sb:var(--blue)}.sign[data-state=cloud]{--sb:var(--brown)}
 .kick{margin:0 0 4px;font-weight:600;font-size:16px}
 .sign h1{font-size:clamp(42px,11vw,68px);line-height:.96;text-wrap:balance}
 .sign .sub{font-size:18px;line-height:1.35;margin:10px 0 0;max-width:48ch}
@@ -68,7 +68,12 @@ main>section{display:none}
 .leaflet-popup-content h3{margin:0 0 4px}.leaflet-popup-content p{margin:4px 0}
 .time{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center;margin-top:8px}
 .time output{grid-column:1/3;font:700 22px/1.1 var(--cond)}
-input[type=range]{width:100%;height:44px;accent-color:var(--lite);margin:0}
+.base{filter:invert(1) hue-rotate(180deg) grayscale(.7) brightness(.85) contrast(.95)}
+input[type=range]{-webkit-appearance:none;appearance:none;background:none;width:100%;height:44px;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:#59625e}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:#59625e}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:var(--lite)}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;background:var(--lite)}
 .key{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:14px;margin:6px 0;align-items:center}
 .key i{width:16px;height:16px;border-radius:4px;margin-inline-start:6px}.key i:first-child{margin:0}
 .k-a{background:#5fe39a}.k-c{background:#c9cfcd}.k-s{background:#5aa9ff}.k-r{background:#ff9446}

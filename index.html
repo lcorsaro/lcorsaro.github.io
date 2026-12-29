@@ -71,10 +71,6 @@
   <section id="v-forecast" aria-label="Forecast">
     <h1 class="h" id="f-head">Forecast</h1>
     <p class="lead" id="f-lead"></p>
-    <h2>Night planner</h2>
-    <div class="seg" id="nights" role="group" aria-label="Night"></div>
-    <div class="plan" id="plan"></div>
-    <p class="key"><i class="good"></i>Good <i class="maybe"></i>Maybe <i class="no"></i>No</p><p class="note">Alaska time. Tap an hour to see it on the map.</p>
     <div class="two">
       <div><h2>Aurora strength, next three days</h2><p class="note">NOAA's Kp forecast. 2 is a normal night in Fairbanks, 5 is a storm.</p><svg class="chart" id="c-kp" role="img" aria-label="NOAA Kp forecast"></svg></div>
       <div><h2>Next 27 days</h2><p class="note">Highest Kp expected each day. A rough guide beyond a few days.</p><svg class="chart" id="c-27" role="img" aria-label="NOAA 27-day Kp outlook"></svg></div>
@@ -85,6 +81,10 @@
       <figure><img data-src="https://services.swpc.noaa.gov/experimental/images/aurora_dashboard/tonights_static_viewline_forecast.png" alt="Aurora viewline forecast for tonight"><figcaption>Tonight</figcaption></figure>
       <figure><img data-src="https://services.swpc.noaa.gov/experimental/images/aurora_dashboard/tomorrow_nights_static_viewline_forecast.png" alt="Aurora viewline forecast for tomorrow night"><figcaption>Tomorrow night</figcaption></figure>
     </div>
+    <h2>Night planner</h2>
+    <div class="seg" id="nights" role="group" aria-label="Night"></div>
+    <div class="plan" id="plan"></div>
+    <p class="key"><i class="good"></i>Good <i class="maybe"></i>Maybe <i class="no"></i>No</p><p class="note">Each hour combines aurora strength, clear sky, darkness and city light. Around 1 am at a dark site, Kp 2 needs about 78% clear sky for Good and 43% for Maybe. Kp 3 needs 63% and 35%. Earlier or later in the night needs a clearer sky. Alaska time. Tap an hour to see it on the map.</p>
     <details>
       <summary>How the predictions work, and how far to trust them</summary>
       <p><b>Up to about an hour ahead.</b> Spacecraft 1.5 million km upstream measure the solar wind before it hits us. The app converts speed, density and field direction to a Kp-equivalent with the formula of Newell et al. (2008) and works out the arrival time from the speed. This is the strongest part of the forecast.</p>
