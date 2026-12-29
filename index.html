@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GPOE Aurora</title>
+<meta name="description" content="Tells the MIT GPOE 2027 team when and where to go to see the aurora around Fairbanks, Alaska.">
+<meta name="theme-color" content="#101312">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GPOE Aurora">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-view="now">
+<header class="top">
+  <strong class="brand">GPOE Aurora</strong>
+  <span class="clock"><b id="clock">--:--</b> AK time</span>
+  <nav id="tabs" aria-label="Sections">
+    <a href="#now">Now</a><a href="#map" class="only-phone">Map</a><a href="#forecast">Forecast</a><a href="#cameras">Cameras</a><a href="#links">Links</a>
+  </nav>
+  <span class="tools">
+    <button id="b-red" type="button" aria-pressed="false">Red light</button>
+    <button id="b-set" type="button">Settings</button>
+  </span>
+</header>
+<p id="offline" class="offline" hidden></p>
+
+<main>
+  <section id="v-now" aria-label="Happening right now">
+    <div class="sign" id="sign" data-state="nodata" aria-live="polite">
+      <div class="in">
+        <p class="kick" id="s-kick">Happening right now</p>
+        <h1 id="s-head">Checking the sky</h1>
+        <p class="sub" id="s-sub">Loading solar wind, magnetometer and cloud data.</p>
+        <dl id="s-facts"></dl>
+        <p class="act"><a id="s-nav" target="_blank" rel="noopener" hidden>Directions</a><button id="b-alert" type="button">Turn on alerts</button></p>
+      </div>
+    </div>
+    <div class="inc" id="inc" data-on="0"><b id="inc-h">Incoming</b><span id="inc-t">Waiting for solar wind data.</span></div>
+    <h2>Where to go if you leave now</h2>
+    <ol class="rank" id="rank"></ol>
+    <details class="more"><summary>All sites</summary><ol class="rank" id="rank2"></ol></details>
+    <details class="more"><summary>Why, and live readings</summary><ul class="why" id="why"></ul><div class="gauges" id="gauges"></div></details>
+  </section>
+
+  <section id="v-map" aria-label="Map">
+    <div class="seg mode" id="mode" role="group" aria-label="Map"><button type="button" data-m="aurora" aria-pressed="true">Aurora and clouds</button><button type="button" data-m="windy" aria-pressed="false">Windy</button></div>
+    <div class="mapbox">
+      <div id="map"></div>
+      <iframe id="windy" title="Windy weather map" hidden></iframe>
+      <div class="lay" id="wlay" role="group" aria-label="Windy layer" hidden>
+        <button type="button" data-w="clouds" aria-pressed="true">Clouds</button>
+        <button type="button" data-w="rain" aria-pressed="false">Rain</button>
+        <button type="button" data-w="snowAccu" aria-pressed="false">Snow</button>
+      </div>
+    </div>
+    <div class="time" id="timebar">
+      <button id="b-play" type="button" aria-label="Play forecast">Play</button>
+      <input id="slider" type="range" min="0" max="48" value="0" step="1" aria-label="Forecast hour">
+      <output id="tlabel">Now</output>
+    </div>
+    <p class="key" id="key"><i class="k-a"></i>Aurora overhead <i class="k-c"></i>Cloud <i class="k-s"></i>Snow <i class="k-r"></i>Rain <i class="pin good"></i>Good <i class="pin maybe"></i>Maybe <i class="pin no"></i>No</p>
+    <p class="note" id="mapnote"></p>
+  </section>
+
+  <section id="v-forecast" aria-label="Forecast">
+    <h1 class="h" id="f-head">Forecast</h1>
+    <p class="lead" id="f-lead"></p>
+    <h2>Night planner</h2>
+    <div class="seg" id="nights" role="group" aria-label="Night"></div>
+    <div class="plan" id="plan"></div>
+    <p class="key"><i class="good"></i>Good <i class="maybe"></i>Maybe <i class="no"></i>No</p><p class="note">Alaska time. Tap an hour to see it on the map.</p>
+    <div class="two">
+      <div><h2>Aurora strength, next three days</h2><p class="note">NOAA's Kp forecast. 2 is a normal night in Fairbanks, 5 is a storm.</p><svg class="chart" id="c-kp" role="img" aria-label="NOAA Kp forecast"></svg></div>
+      <div><h2>Next 27 days</h2><p class="note">Highest Kp expected each day. A rough guide beyond a few days.</p><svg class="chart" id="c-27" role="img" aria-label="NOAA 27-day Kp outlook"></svg></div>
+    </div>
+    <h2>NOAA forecast maps</h2>
+    <div class="pics">
+      <figure><img data-src="https://services.swpc.noaa.gov/images/animations/ovation/north/latest.jpg" alt="OVATION aurora map, northern hemisphere"><figcaption>Next 30 to 90 minutes</figcaption></figure>
+      <figure><img data-src="https://services.swpc.noaa.gov/experimental/images/aurora_dashboard/tonights_static_viewline_forecast.png" alt="Aurora viewline forecast for tonight"><figcaption>Tonight</figcaption></figure>
+      <figure><img data-src="https://services.swpc.noaa.gov/experimental/images/aurora_dashboard/tomorrow_nights_static_viewline_forecast.png" alt="Aurora viewline forecast for tomorrow night"><figcaption>Tomorrow night</figcaption></figure>
+    </div>
+    <details>
+      <summary>How the predictions work, and how far to trust them</summary>
+      <p><b>Up to about an hour ahead.</b> Spacecraft 1.5 million km upstream measure the solar wind before it hits us. The app converts speed, density and field direction to a Kp-equivalent with the formula of Newell et al. (2008) and works out the arrival time from the speed. This is the strongest part of the forecast.</p>
+      <p><b>Substorms.</b> The USGS magnetometer at College, in Fairbanks, dips sharply when currents switch on overhead. The app calls an onset when it falls more than 80 nT in 20 minutes. When southward field has been arriving for a while with no dip yet, it calls the system loaded: a brightening is more likely, but the minute cannot be predicted.</p>
+      <p><b>Hours to days ahead.</b> NOAA's three-day Kp forecast sets the size and position of the auroral oval. Timing at this range is rough.</p>
+      <p><b>Sky.</b> Cloud, snow, rain, temperature and wind come from ECMWF's 9 km model, the one Windy shows by default, delivered by Open-Meteo. The two maps should broadly agree. Valley sites are marked down below −32 °C for ice fog.</p>
+      <p><b>Good, Maybe or No</b> combines aurora strength, clear sky, darkness and city light. The cut-offs are our own judgement and have not been checked against past nights, so look at the all-sky camera before a long drive.</p>
+    </details>
+  </section>
+
+  <section id="v-cameras" aria-label="Cameras and instruments">
+    <h1 class="h">Cameras and instruments</h1>
+    <div class="cams">
+      <figure><img data-src="https://optics.gi.alaska.edu/realtime/latest/pkr_latest_rgb.jpg" alt="Latest all-sky image from Poker Flat"><figcaption>Poker Flat all-sky camera. <a href="https://allsky.gi.alaska.edu/poker-flat" target="_blank" rel="noopener">Full viewer</a></figcaption></figure>
+      <figure><img data-src="https://optics.gi.alaska.edu/realtime/latest/PKR_Keo_3hr.png" alt="Poker Flat keogram, last three hours"><figcaption>Poker Flat keogram, last three hours: north to south across the sky, against time. <a href="https://optics.gi.alaska.edu/optics/realtime" target="_blank" rel="noopener">All instruments</a></figcaption></figure>
+    </div>
+    <p class="note">Images from the Geophysical Institute, University of Alaska Fairbanks. The cameras only run when it is dark, so check the time stamped on the image.</p>
+    <h2>Magnetometer at College, Fairbanks</h2>
+    <p class="note" id="mag-note">Horizontal field against its 8-hour median. A sharp drop is a substorm.</p>
+    <svg class="chart" id="c-mag" role="img" aria-label="College magnetometer"></svg>
+    <h2>Aurora strength arriving in the next hour</h2>
+    <p class="note">Estimated Kp from solar wind already measured on its way to Earth.</p>
+    <svg class="chart" id="c-sw" role="img" aria-label="Estimated Kp over the last hours and the next hour"></svg>
+    <h2>Solar wind north–south field (Bz)</h2>
+    <p class="note">By arrival time at Earth. Below zero opens the door to aurora.</p>
+    <svg class="chart" id="c-bz" role="img" aria-label="Solar wind Bz"></svg>
+    <h2>Data feeds</h2>
+    <ul class="feeds" id="feeds"></ul>
+  </section>
+  <section id="v-links" aria-label="Links">
+    <h1 class="h">Links</h1>
+    <div class="links">
+      <div><h2>Aurora right now</h2><ul>
+        <li><a href="https://allsky.gi.alaska.edu/poker-flat" target="_blank" rel="noopener"><b>Poker Flat all-sky camera</b><span>Live view of the sky, UAF</span></a></li>
+        <li><a href="https://optics.gi.alaska.edu/optics/realtime" target="_blank" rel="noopener"><b>All UAF optical instruments</b><span>Keograms, spectrographs, other stations</span></a></li>
+        <li><a href="https://www.usgs.gov/tools/geomag-plots" target="_blank" rel="noopener"><b>Magnetometer plots</b><span>College and other USGS stations</span></a></li>
+      </ul></div>
+      <div><h2>Aurora forecast</h2><ul>
+        <li><a href="https://www.spaceweather.gov/communities/aurora-dashboard-experimental" target="_blank" rel="noopener"><b>NOAA aurora dashboard</b><span>Tonight, tomorrow and the next 30 minutes</span></a></li>
+        <li><a href="https://www.gi.alaska.edu/monitors/aurora-forecast" target="_blank" rel="noopener"><b>UAF aurora forecast</b><span>Geophysical Institute</span></a></li>
+        <li><a href="https://www.spaceweather.gov/products/real-time-solar-wind" target="_blank" rel="noopener"><b>NOAA real-time solar wind</b><span>Speed, density and Bz</span></a></li>
+        <li><a href="https://www.spaceweather.gov/products/planetary-k-index" target="_blank" rel="noopener"><b>NOAA planetary K index</b><span>Recent Kp</span></a></li>
+        <li><a href="https://www.spaceweather.gov/products/3-day-forecast" target="_blank" rel="noopener"><b>NOAA three-day forecast</b><span>Kp and storm outlook in text</span></a></li>
+      </ul></div>
+      <div><h2>Weather and roads</h2><ul>
+        <li><a href="https://www.windy.com/-Clouds-clouds?clouds,64.598,-147.421,9" target="_blank" rel="noopener"><b>Windy, clouds</b><span>Opens on the Fairbanks area</span></a></li>
+        <li><a href="https://511.alaska.gov" target="_blank" rel="noopener"><b>Alaska 511</b><span>Road conditions</span></a></li>
+      </ul></div>
+      <div><h2>Expedition</h2><ul>
+        <li><a href="https://sites.mit.edu/gpoe2027/" target="_blank" rel="noopener"><b>GPOE 2027</b><span>Our website</span></a></li>
+      </ul></div>
+    </div>
+  </section>
+</main>
+<footer>Data: NOAA SWPC, USGS Geomagnetism Program, UAF Geophysical Institute. Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0). Drive times are estimates from Fairbanks: check <a href="https://511.alaska.gov" target="_blank" rel="noopener">511</a> before you leave.</footer>
+
+<dialog id="dlg" aria-labelledby="dlg-h">
+  <form method="dialog" class="dh"><h2 id="dlg-h">Settings</h2><button>Done</button></form>
+  <h3>Alerts</h3>
+  <p class="note" id="al-note"></p>
+  <h3>Sites to consider</h3>
+  <div id="sitelist"></div>
+  <label class="row">Longest drive <select id="maxdrive"><option value="999">Any</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 hour</option><option value="90">1 h 30 min</option></select></label>
+  <h3>Add a site</h3>
+  <p class="note">For a camera location or a pull-out you like. Saved on this device. To add it for the whole team, edit sites.js.</p>
+  <form id="addsite">
+    <label>Name <input name="name" required maxlength="40"></label>
+    <label>Latitude <input name="lat" type="number" step="any" min="60" max="72" required placeholder="64.84"></label>
+    <label>Longitude <input name="lon" type="number" step="any" min="-170" max="-140" required placeholder="-147.72"></label>
+    <label>Drive, minutes <input name="drive" type="number" min="0" max="600" required></label>
+    <label>Elevation, m <input name="elev" type="number" min="0" max="6000" value="200"></label>
+    <button>Add site</button>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
+<div id="red" aria-hidden="true"></div>
+<script src="vendor/leaflet.js"></script>
+<script src="sites.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
