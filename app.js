@@ -12,7 +12,7 @@ const k1 = x => x == null ? '–' : (Math.round(x * 10) / 10).toFixed(1);
 const pct = x => x == null ? '–' : Math.round(x * 100) + '%';
 
 // ---------- State ----------
-const D = {sw: null, f: null, est: null, ov: null, sub: null, load: null, wx: {}, mag: null, grid: null, out27: null};
+const D = {hp: null, hpObs: null, hpFc: null, min1: null, xyz: {}, cam: store.get('cam', null), sw: null, f: null, est: null, ov: null, sub: null, load: null, wx: {}, mag: null, grid: null, out27: null};
 const feeds = {};                        // name -> {ok, t: data time, err}
 const prefs = store.get('prefs', {off: [], maxDrive: 999, custom: [], alerts: false, red: false});
 const sites = () => [...SITES, ...prefs.custom];
@@ -49,7 +49,9 @@ const jobs = {
   }},
   kp: {name: 'Kp estimate (NOAA)', every: 2 * MIN, stale: 30 * MIN, async run() {
     const d = await get(SW + '/json/planetary_k_index_1m.json'), l = d[d.length - 1];
-    D.est = {t: Engine.utc(l.time_tag), kp: Engine.num(l.estimated_kp ?? l.kp_index)}; return D.est.t;
+    D.est = {t: Engine.utc(l.time_tag), kp: Engine.num(l.estimated_kp ?? l.kp_index)};
+    const h = {}; d.forEach(r => { const v = Engine.num(r.estimated_kp ?? r.kp_index), k = Math.floor(Engine.utc(r.time_tag) / H) * H; if (v != null) (h[k] ||= []).push(v); });
+    D.min1 = Object.entries(h).map(([t, v]) => ({t: +t, kp: Engine.mean(v)})); return D.est.t;
   }},
   mag: {name: 'College magnetometer (USGS)', every: 2 * MIN, stale: 45 * MIN, async run() {
     const now = Date.now(), iso = t => new Date(t).toISOString().slice(0, 19) + 'Z';
@@ -57,6 +59,46 @@ const jobs = {
     const v = (d.values.find(x => x.id === 'H') || d.values[0]).values;
     D.mag = d.times.map((t, i) => ({t: Engine.utc(t), h: Engine.num(v[i])})).filter(p => p.h != null && p.h < 90000);
     if (!D.mag.length) throw new Error('empty'); return D.mag[D.mag.length - 1].t;
+  }},
+  hp: {name: 'Hourly Kp, observed (GFZ)', every: 10 * MIN, stale: 4 * H, async run() {
+    const iso = t => new Date(t).toISOString().slice(0, 19) + 'Z', now = Date.now();
+    const d = await get(`https://kp.gfz.de/app/json/?start=${iso(now - 30 * H)}&end=${iso(now)}&index=Hp60`);
+    const o = d.datetime.map((t, i) => ({t: Engine.utc(t), kp: Engine.num(d.Hp60[i])})).filter(r => r.kp != null && r.kp >= 0);
+    if (!o.length) throw new Error('empty'); D.hpObs = o; return o[o.length - 1].t;
+  }},
+  hpf: {name: 'Hourly Kp, forecast (GFZ)', every: 30 * MIN, stale: 12 * H, async run() {
+    const d = await get('https://spaceweather.gfz.de/fileadmin/SW-Monitor/hp60_product_file_FORECAST_HP60_SWIFT_DRIVEN_LAST.json'), T = d['Time (UTC)'];
+    const o = Object.keys(T).map(k => { const m = T[k].match(/(\d+)-(\d+)-(\d+) (\d+):(\d+)/); return {t: Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5]), kp: Engine.num(d.median[k])}; }).filter(r => r.kp != null).sort((a, b) => a.t - b.t);
+    if (!o.length) throw new Error('empty'); D.hpFc = o; return o[0].t;
+  }},
+  xyz: {name: 'Three-direction magnetometers (USGS)', every: 3 * MIN, stale: 45 * MIN, async run() {
+    const iso = t => new Date(t).toISOString().slice(0, 19) + 'Z', now = Date.now();
+    const one = async id => {
+      const d = await get(`https://geomag.usgs.gov/ws/data/?id=${id}&elements=X,Y,Z&type=adjusted&sampling_period=60&format=json&starttime=${iso(now - 8 * H)}&endtime=${iso(now)}`), out = {};
+      for (const e of d.values) { const p = d.times.map((t, i) => [Engine.utc(t), Engine.num(e.values[i])]).filter(q => q[1] != null && Math.abs(q[1]) < 90000); if (p.length) { const m = [...p].sort((a, b) => a[1] - b[1])[p.length >> 1][1]; out[e.id] = p.map(q => [q[0], q[1] - m]); } }
+      if (!Object.keys(out).length) throw new Error('empty'); D.xyz[id] = out; return Math.max(...Object.values(out).map(p => p[p.length - 1][0]));
+    };
+    const r = await Promise.allSettled([one('CMO'), one('DED')]), ok = r.filter(x => x.status === 'fulfilled');
+    if (!ok.length) throw r[0].reason; return Math.max(...ok.map(x => x.value));
+  }},
+  pkr: {name: 'Poker Flat magnetometer (UAF)', every: 5 * MIN, stale: 45 * MIN, when: () => document.body.dataset.view === 'cameras', async run() {
+    const now = Date.now(), pts = [], pad = n => String(n).padStart(2, '0');
+    const day = async t0 => {               // one file per UTC day: time, ..., H, D, Z
+      const d = new Date(t0), y = d.getUTCFullYear(), m = pad(d.getUTCMonth() + 1), dd = pad(d.getUTCDate());
+      const txt = await get(`https://magnetometer.rcs.alaska.edu/DATA/www/${y}/${m}/${dd}/poker/poker_${y}_${m}_${dd}.csv`, 'text', 90000), bins = new Map();
+      for (const l of txt.split('\n')) {
+        const h = l.match(/(\d{1,2}):(\d{2}):(\d{2})/); if (!h) continue;
+        const v = l.split(/[,;\s]+/).filter(x => /^[-+]?\d*\.?\d+(e[-+]?\d+)?$/i.test(x)).slice(-3).map(Number); if (v.length < 3) continue;
+        const k = t0 + h[1] * H + h[2] * MIN; let b = bins.get(k); if (!b) bins.set(k, b = [0, 0, 0, 0]);
+        b[0] += v[0]; b[1] += v[1]; b[2] += v[2]; b[3]++;
+      }
+      for (const [t, b] of bins) pts.push([t, b[0] / b[3], b[1] / b[3], b[2] / b[3]]);
+    };
+    const today = Math.floor(now / (24 * H)) * 24 * H, need = [day(today)]; if (now - today < 8 * H) need.push(day(today - 24 * H));
+    const r = await Promise.allSettled(need); if (r[0].status === 'rejected' && !pts.length) throw r[0].reason;
+    const p = pts.filter(q => q[0] > now - 8 * H && q[0] <= now + 5 * MIN).sort((a, b) => a[0] - b[0]); if (p.length < 5) throw new Error('no recent data in the file');
+    const out = {}; ['X', 'Y', 'Z'].forEach((k, i) => { const m = [...p].sort((a, b) => a[i + 1] - b[i + 1])[p.length >> 1][i + 1]; out[k] = p.map(q => [q[0], q[i + 1] - m]); });
+    D.xyz.PKR = out; return p[p.length - 1][0];
   }},
   ov: {name: 'OVATION aurora model (NOAA)', every: 5 * MIN, stale: 90 * MIN, async run() { D.ov = Engine.ovationGrid(await get(SW + '/json/ovation_aurora_latest.json')); return D.ov.t; }},
   fc: {name: 'Three-day Kp forecast (NOAA)', every: 30 * MIN, stale: 30 * H, async run() { const f = Engine.kpForecast(await get(SW + '/products/noaa-planetary-k-index-forecast.json')); if (!f.length) throw new Error('empty'); D.f = f; return Date.now(); }},
@@ -88,6 +130,7 @@ function applyWx(r, list) { D.wx = {}; list.forEach((s, i) => { D.wx[s.id] = r.s
 const running = {}, tried = {};
 async function run(k, force) {
   const j = jobs[k], now = Date.now();
+  if (j.when && !j.when()) return;
   if (running[k] || (!force && now - (tried[k] || 0) < j.every)) return;
   running[k] = true; tried[k] = now;
   try { feeds[k] = {ok: true, t: await j.run()}; }
@@ -134,6 +177,7 @@ function lightNote(now) {
 }
 function render() {
   const now = Date.now(); set('clock', hm(now));
+  D.hp = (D.hpObs || D.min1 || []).slice(-1)[0] || null;
   const live = {...D};
   if (D.sw && now - D.sw.pts[D.sw.pts.length - 1].t > 60 * MIN) live.sw = null;
   D.sub = live.sub = Engine.substorm(now, D.mag); D.load = live.load = Engine.loading(now, live.sw);
@@ -142,7 +186,7 @@ function render() {
   $('sign').dataset.state = V.state; set('s-head', w.h); set('s-sub', w.sub);
   $('s-facts').innerHTML = w.facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
   $('s-nav').hidden = !w.nav; if (w.nav) $('s-nav').href = navUrl(w.nav);
-  renderInc(now); renderRank(); renderWhy(now); renderGauges(now); renderForecast(now); renderInstr(now); renderMap(); notify(w, now);
+  renderInc(now); renderCam(now); renderRank(); renderWhy(now); renderGauges(now); renderForecast(now); renderInstr(now); renderMap(); notify(w, now);
   $('offline').hidden = navigator.onLine; if (!navigator.onLine) set('offline', 'No connection. Showing the last data received.');
 }
 function renderInc(now) {
@@ -153,6 +197,12 @@ function renderInc(now) {
   else if (i) { set('inc-h', `Nothing bigger before ${near(i.until)}`); set('inc-t', `Solar wind on its way is worth Kp ${k1(i.kp)}.${tail}`); }
   else { set('inc-h', big ? `Kp ${k1(big.kp)} forecast ${when(big.t)}` : 'No upstream reading'); set('inc-t', 'Solar wind data is missing, so there is no short-range warning right now.'); }
 }
+function renderCam(now) {
+  const c = D.cam && now - D.cam.t < 45 * MIN ? D.cam : null;
+  document.querySelectorAll('#camsay button').forEach(b => b.setAttribute('aria-pressed', !!c && c.v === b.dataset.c));
+  set('camnote', c ? `Counted until ${hm(c.t + 45 * MIN)}. Tap again to undo.` : 'Your answer corrects the advice for the next 45 minutes, on this device.');
+}
+$('camsay').addEventListener('click', e => { const v = e.target.dataset.c; if (!v) return; const on = D.cam && D.cam.v === v && Date.now() - D.cam.t < 45 * MIN; D.cam = on ? null : {v, t: Date.now()}; store.set('cam', D.cam); render(); });
 function renderRank() {
   const li = r => { const w = r.at.w || {}, l = Engine.level(r.s); return `<li><button type="button" data-id="${esc(r.site.id)}"><span class="lv ${l}">${LV[l]}</span><span class="nm">${esc(r.site.name)}<small>${pct(r.c)} clear sky${w.snow > .05 ? ', snowing' : ''}${w.rain > .1 ? ', raining' : ''}</small></span><span class="dr">${dur(r.site.drive)}</span></button></li>`; };
   $('rank').innerHTML = V.rows.slice(0, 3).map(li).join(''); $('rank2').innerHTML = V.rows.slice(3).map(li).join('');
@@ -203,14 +253,24 @@ function renderForecast(now) {
     const p = D.sw.pts.filter(q => q.kp != null && q.arr > now - 3 * H);
     line('c-sw', p.map(q => [q.arr, q.kp]), {y0: 0, y1: Math.max(5, ...p.map(q => q.kp + .5)), x0: now - 2 * H, x1: now + 90 * MIN, now, ticks: [0, 3, 5, 7], unit: 'Kp '});
   }
+  hourly(now);
   if (D.f) bars('c-kp', D.f.filter(r => r.t + 3 * H > now && r.t < now + 75 * H).map(r => ({v: r.kp, l: hr(r.t) < 3 ? fD.format(r.t) : ''})), true);
   if (D.out27) { const o = D.out27.filter(r => r.t > now - 24 * H); bars('c-27', o.map((r, i) => ({v: r.kp, l: i % 5 === 0 ? new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'}).format(r.t) : ''})), true); }
+}
+function hourly(now) {                  // 12 hours back, 36 ahead
+  const h0 = Math.floor(now / H) * H, obs = D.hpObs || D.min1 || [], at = (l, t) => (l || []).find(r => r.t === t), d = [];
+  for (let t = h0 - 12 * H; t < h0 + 36 * H; t += H) {
+    const o = t <= h0 ? at(obs, t) : null, f = at(D.hpFc, t), v = o ? o.kp : f && t >= h0 ? f.kp : t >= h0 ? Engine.kpAt(t + H / 2, now, D) : null;
+    d.push({v: v ?? 0, none: v == null, dim: !o, now: t === h0, l: hr(t) % 6 === 0 ? (hr(t) ? fHr.format(t) : fD.format(t)) : ''});
+  }
+  if (d.some(x => !x.none)) bars('c-hr', d);
+  set('hr-note', `Solid bars are ${D.hpObs ? 'observed (GFZ Hp60, a Kp for each hour)' : D.min1 ? "observed (hourly mean of NOAA's one-minute estimate, last 6 hours)" : 'observed'}. Faded bars are the forecast (${D.hpFc ? 'GFZ' : "solar wind for the next hour, then NOAA's three-hour blocks"}). The line marks this hour.`);
 }
 function bars(id, d) {
   const s = $(id), w = s.clientWidth, h = 210; if (!w || !d.length) return;
   const top = Math.max(5, ...d.map(x => x.v)) + .6, b = w / d.length, y = v => (h - 24) * (1 - v / top);
   s.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  s.innerHTML = d.map((x, i) => `<rect x="${i * b + 1}" width="${Math.max(2, b - 2)}" y="${y(x.v)}" height="${h - 24 - y(x.v)}" rx="2" fill="${kpCol(x.v)}"/>` + (b > 17 ? `<text class="em" text-anchor="middle" x="${i * b + b / 2}" y="${y(x.v) - 5}" style="font-size:${b > 30 ? 13 : 11}px">${b > 30 ? k1(x.v) : Math.round(x.v)}</text>` : '') + (x.l ? `<text x="${Math.min(i * b, w - 40)}" y="${h - 6}">${x.l}</text>` : '')).join('');
+  s.innerHTML = d.map((x, i) => `<rect x="${i * b + 1}" width="${Math.max(2, b - 2)}" y="${y(x.v)}" height="${h - 24 - y(x.v)}" rx="2" fill="${kpCol(x.v)}" ${x.dim ? 'opacity=".5"' : ''}/>` + (x.now ? `<line x1="${i * b}" x2="${i * b}" y1="0" y2="${h - 24}" stroke="#fff" stroke-width="2"/>` : '') + (b > 17 && !x.none ? `<text class="em" text-anchor="middle" x="${i * b + b / 2}" y="${y(x.v) - 5}" style="font-size:${b > 30 ? 13 : 11}px">${b > 30 ? k1(x.v) : Math.round(x.v)}</text>` : '') + (x.l ? `<text x="${Math.min(i * b, w - 40)}" y="${h - 6}">${x.l}</text>` : '')).join('');
 }
 function line(id, pts, o) {
   const s = $(id), w = s.clientWidth, h = 210; if (!w || pts.length < 2) return;
@@ -222,9 +282,18 @@ function line(id, pts, o) {
   s.setAttribute('viewBox', `0 0 ${w} ${h}`);
   s.innerHTML = o.ticks.filter(v => v >= o.y0 && v <= o.y1).map(v => `<line x1="38" x2="${w}" y1="${Y(v)}" y2="${Y(v)}" stroke="#343c39"/><text x="0" y="${Y(v) + 4}">${v}</text>`).join('') +
     (o.now ? `<rect x="${X(o.now)}" width="${w - 4 - X(o.now)}" y="8" height="${h - 34}" fill="#ffcc1f" opacity=".1"/><line x1="${X(o.now)}" x2="${X(o.now)}" y1="8" y2="${h - 26}" stroke="#ffcc1f"/><text class="em" x="${X(o.now) + 5}" y="22">on its way</text>` : '') +
-    `<path d="${d}" fill="none" stroke="#5fe39a" stroke-width="2.5" stroke-linejoin="round"/>` + tx.filter((_, i) => i % keep === 0).map(t => `<text text-anchor="middle" x="${clamp(X(t), 54, w - 18)}" y="${h - 6}">${hm(t)}</text>`).join('');
+    `<path d="${d}" fill="none" stroke="${o.col || '#5fe39a'}" stroke-width="2.2" stroke-linejoin="round"/>` + tx.filter((_, i) => i % keep === 0).map(t => `<text text-anchor="middle" x="${clamp(X(t), 54, w - 18)}" y="${h - 6}">${hm(t)}</text>`).join('');
+}
+function three(id, s, now) {
+  const el = $(id); if (!s || !el.clientWidth) return;
+  const all = Object.values(s).flat().map(q => Math.abs(q[1])), m = Math.max(100, all.reduce((a, b) => Math.max(a, b), 0)) * 1.1, st = m > 700 ? 500 : m > 250 ? 200 : 100;
+  const o = {y0: -m, y1: m, x0: now - 8 * H, x1: now, ticks: [-2 * st, -st, 0, st, 2 * st]}; let first = true;
+  for (const [k, c] of [['X', '#5fe39a'], ['Y', '#ffcc1f'], ['Z', '#ff6f91']]) if (s[k] && s[k].length > 1) { const keep = first ? '' : el.innerHTML; line(id, s[k], {...o, col: c}); if (!first) { const p = el.querySelector('path').outerHTML; el.innerHTML = keep + p; } first = false; }
 }
 function renderInstr(now) {
+  three('c-pkr', D.xyz.PKR, now);
+  const pf = feeds.pkr; set('pkr-note', D.xyz.PKR ? `Latest reading ${pf && pf.t ? hm(pf.t) : ''} Alaska time.` : pf && !pf.ok ? `Not loading: ${pf.err}. The app keeps trying.` : 'Loading today\'s file from UAF. It can take a minute.'); $('c-pkr').style.display = D.xyz.PKR ? '' : 'none';
+  three('c-cmo', D.xyz.CMO, now); three('c-ded', D.xyz.DED, now);
   if (D.mag && D.sub) { const p = D.mag.map(q => [q.t, q.h - D.sub.base]), m = Math.max(120, ...p.map(q => Math.abs(q[1]))) * 1.1, st = m > 700 ? 500 : m > 250 ? 200 : 100; line('c-mag', p, {y0: -m, y1: m, x0: now - 8 * H, x1: now, ticks: [-2 * st, -st, 0, st, 2 * st]}); }
   if (D.sw) { const p = D.sw.pts.filter(q => q.bz != null && q.arr).map(q => [q.arr, q.bz]), m = Math.max(6, ...p.map(q => Math.abs(q[1]))) * 1.1; line('c-bz', p, {y0: -m, y1: m, x0: now - 2 * H, x1: now + 90 * MIN, now, ticks: [-20, -10, -5, 0, 5, 10, 20]}); }
   $('feeds').innerHTML = Object.entries(jobs).map(([k, j]) => { const f = feeds[k], old = f && f.t && now - f.t > j.stale; return `<li><span>${j.name}${k === 'wind' && D.sw && D.sw.source ? ', ' + esc(D.sw.source) : ''}${k === 'wx' && D.wxModel ? ', ' + D.wxModel : ''}</span><span class="${!f || (f.ok && !old) ? '' : 'bad'}">${!f ? 'loading' : !f.ok ? 'not loading (' + esc(f.err) + ')' : old ? 'old: ' + when(f.t) : k === 'ov' ? 'for ' + hm(f.t) : hm(f.t)}</span></li>`; }).join('');
@@ -367,7 +436,7 @@ function view() {
   let v = location.hash.slice(1); if (!VIEWS.includes(v)) v = 'now'; if (v === 'map' && wide.matches) v = 'now';
   const ch = document.body.dataset.view !== v; document.body.dataset.view = v;
   document.querySelectorAll('#tabs a').forEach(a => a.hash === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  if (ch) scrollTo(0, 0); map.invalidateSize();
+  if (ch) scrollTo(0, 0); map.invalidateSize(); if (v === 'cameras') run('pkr');
   if (!fitted && map.getSize().x) { fitted = true; map.fitBounds(activeSites().filter(s => s.drive <= 80).map(s => [s.lat, s.lon]).concat([[64.84, -147.72]]), {paddingTopLeft: [30, 30], paddingBottomRight: [30, 40], animate: false}); }
   render(); images();
 }
@@ -375,10 +444,35 @@ addEventListener('hashchange', view); wide.addEventListener('change', view);
 $('rank').addEventListener('click', e => { const b = e.target.closest('button'); if (b) openSite(b.dataset.id); });
 $('nights').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { night = +b.dataset.n; render(); } });
 $('plan').addEventListener('click', e => { const t = +e.target.dataset.t; if (!t) return; go('map'); setTimeout(() => setT(clamp(Math.round((t - Date.now()) / H), 0, +$('slider').max)), 60); });
+// ---------- Poker Flat livestream ----------
+// Frames are named by the UTC second they were taken, so step back from now until one loads.
+const frameUrl = t => { const s = new Date(t).toISOString(); return 'https://allsky.gi.alaska.edu/PKR/tagged_cam/PKR_' + (s.slice(2, 10) + s.slice(11, 19)).replace(/[-:]/g, '') + '.jpg'; };
+const tryFrame = t => new Promise(ok => { const i = new Image(), url = frameUrl(t), id = setTimeout(() => ok(null), 8000); i.onload = () => { clearTimeout(id); ok({t, url}); }; i.onerror = () => { clearTimeout(id); ok(null); }; i.src = url; });
+let frame = null, frameHold = 0, finding = null;
+function liveFrame() {
+  const now = Date.now();
+  if (frame && now - frame.t < 50000) return Promise.resolve(frame);
+  if (now < frameHold || Engine.darkness(now, 65.126, -147.479) < .3) return Promise.resolve(null);
+  return finding ||= (async () => {
+    const top = Math.floor(now / 1000) * 1000 - 8000;
+    for (let k = 0; k < 64; k += 4) {
+      const hit = (await Promise.all([0, 1, 2, 3].map(j => tryFrame(top - (k + j) * 1000)))).find(Boolean);
+      if (hit) { finding = null; return frame = hit; }
+    }
+    finding = null; frameHold = Date.now() + 10 * MIN; return null;      // camera off: leave the server alone for a while
+  })();
+}
+async function liveImages(v) {
+  const list = document.querySelectorAll(`#v-${v} img[data-live]`); if (!list.length) return;
+  const f = await liveFrame();
+  list.forEach(i => { if (f) i.src = f.url; else if (i.dataset.src) i.src = i.dataset.src + '?t=' + Math.floor(Date.now() / MIN); i.closest('figure').classList.toggle('bad', !f && !i.dataset.src); });
+  document.querySelectorAll('.livecap').forEach(e => { e.textContent = f ? `Livestream, ${fmt({hour: '2-digit', minute: '2-digit', second: '2-digit'}).format(f.t)} Alaska time.` : Engine.darkness(Date.now(), 65.126, -147.479) < .3 ? 'The livestream is off in daylight.' : 'No recent livestream frame found.' + (v === 'now' ? ' Showing the filtered science camera.' : ''); });
+}
 let imgT = {};
 function images() {                      // only load pictures for the open section, at most every 2 minutes
-  const v = document.body.dataset.view; if (Date.now() - (imgT[v] || 0) < 2 * MIN) return; imgT[v] = Date.now();
-  document.querySelectorAll(`#v-${v} img[data-src]`).forEach(i => { const f = i.closest('figure'); i.onload = () => f.classList.remove('bad'); i.onerror = () => f.classList.add('bad'); i.src = i.dataset.src + '?t=' + Math.floor(Date.now() / MIN); });
+  const v = document.body.dataset.view; if (Date.now() - (imgT[v] || 0) < MIN) return; imgT[v] = Date.now();
+  liveImages(v);
+  document.querySelectorAll(`#v-${v} img[data-src]:not([data-live])`).forEach(i => { const f = i.closest('figure'); i.onload = () => f.classList.remove('bad'); i.onerror = () => f.classList.add('bad'); i.src = i.dataset.src + (i.dataset.src.includes('?') ? '&t=' : '?t=') + Math.floor(Date.now() / MIN); });
 }
 $('slider').max = 72;
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 200); });

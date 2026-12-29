@@ -203,22 +203,34 @@ const Engine = (() => {
 
   // ---------- Score ----------
   const darkness = (t, lat, lon) => 1 - smooth(-11, -6, sunAlt(t, lat, lon));
+  // What someone reported from the Poker Flat camera: counts for 45 minutes, for times up to 90 minutes ahead
+  const camOn = (D, now, t) => D.cam && now - D.cam.t < 45 * MIN && t - now < 90 * MIN ? D.cam : null;
+  function camSky(c, site, cam) {
+    if (c == null || !cam || cam.v === 'quiet') return c;
+    const km = Math.hypot((site.lat - 65.126) * 111, (site.lon + 147.479) * 46.8), w = Math.exp(-km / 25);
+    return c + ((cam.v === 'aurora' ? Math.max(c, .9) : Math.min(c, .1)) - c) * w;
+  }
   // Aurora strength at a place and time, 0..1, before clouds and daylight
   function strength(site, t, now, D) {
     const kp = kpAt(t, now, D);
     if (kp == null) return null;
-    let a = visible(site.lat, site.lon, t, kp);
     const lead = t - now;
+    // Activity tends to persist: do not let the forecast drop straight below what was just observed
+    const seen = D.hp && now - D.hp.t < 2.5 * H ? D.hp.kp - .7 * Math.max(0, lead) / H : 0;
+    let a = visible(site.lat, site.lon, t, Math.max(kp, seen));
     if (D.ov && Math.abs(t - D.ov.t) < 50 * MIN) a = .6 * a + .4 * clamp(ovationSeen(D.ov, site.lat, site.lon) / 50);
     if (D.sub && lead < 60 * MIN) {
       if (D.sub.phase === 'onset') a = Math.max(a, .95 - .3 * clamp(lead / (60 * MIN)));
       else if (D.sub.phase === 'active') a = Math.max(a, .8 - .3 * clamp(lead / (60 * MIN)));
     }
     if (D.load && D.load.primed && lead < 75 * MIN) a = Math.min(1, a + .08);
+    const cam = camOn(D, now, t);
+    if (cam && cam.v === 'aurora') a = Math.max(a, .95 - .35 * clamp(lead / (90 * MIN)));
+    if (cam && cam.v === 'quiet' && lead < 30 * MIN) a = Math.min(a, .3);
     return a;
   }
   function score(site, t, now, D) {
-    const a = strength(site, t, now, D), w = wxAt(D.wx && D.wx[site.id], t), c = clear(w, site.elev), d = darkness(t, site.lat, site.lon);
+    const a = strength(site, t, now, D), w = wxAt(D.wx && D.wx[site.id], t), c = camSky(clear(w, site.elev), site, camOn(D, now, t)), d = darkness(t, site.lat, site.lon);
     if (a == null || c == null) return {t, a, c, d, w, s: null};
     const mo = moon(t, site.lat, site.lon);
     return {t, a, c, d, w, s: Math.round(100 * a * c * d * site.dark * (1 - (mo.alt > 0 ? .12 * mo.illum : 0)))};
